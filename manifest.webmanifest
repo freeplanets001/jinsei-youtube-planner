@@ -1,0 +1,9 @@
+{
+  "name": "人生百年時代 YouTube企画ボード",
+  "short_name": "企画ボード",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#faf6ef",
+  "theme_color": "#1c110a",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}

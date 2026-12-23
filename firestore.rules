@@ -1,0 +1,31 @@
+rules_version = '2';
+// 人生百年時代 YouTube企画ボードの権限ルール
+// - メンバー（membersコレクションに登録されたメールアドレス）だけが読み書きできる
+// - 承認（planApproval / publishApproval）の変更と、企画の削除は管理者（role: admin）だけ
+// - メンバー名簿の変更は管理者だけ
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() { return request.auth != null; }
+    function myMember() {
+      return get(/databases/$(database)/documents/members/$(request.auth.token.email));
+    }
+    function isMember() { return isSignedIn() && exists(/databases/$(database)/documents/members/$(request.auth.token.email)); }
+    function isAdmin() { return isMember() && myMember().data.role == 'admin'; }
+
+    match /members/{email} {
+      allow read: if isSignedIn() && (request.auth.token.email == email || isAdmin());
+      allow write: if isAdmin();
+    }
+    match /ideas/{id} {
+      allow read: if isMember();
+      allow create: if isMember();
+      allow delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isMember()
+        && request.resource.data.planApproval == resource.data.planApproval
+        && request.resource.data.publishApproval == resource.data.publishApproval
+        && request.resource.data.approvalHistory == resource.data.approvalHistory
+      );
+    }
+  }
+}

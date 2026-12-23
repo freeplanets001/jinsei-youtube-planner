@@ -1,0 +1,442 @@
+/* 人生百年時代 YouTube企画ボード
+   - Firebase設定がある場合：Googleログイン＋Firestoreでチーム共有
+   - 設定が無い場合：デモモード（この端末のlocalStorageに保存） */
+(function(){
+"use strict";
+
+var TYPES = ["テーマ解説（長尺）","セミナー切り抜き","Shorts"];
+var PILLARS = ["働き方の整理","コミュニケーション術","副業の見極め","その他"];
+var STATUSES = ["候補","企画中","台本","制作","公開済み","見送り"];
+var LS_KEY = "jyp_demo_ideas_v1";
+
+var state = {
+  mode: "demo",           // "demo" | "live"
+  user: null,             // {email,name,photo}
+  role: null,             // "admin" | "member" | null
+  ideas: [],
+  view: "board",
+  currentId: null,
+  unsub: null
+};
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function toast(msg){ var t=$("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(function(){ t.classList.remove("show"); },2600); }
+function setSave(txt){ $("saveState").textContent = txt||""; }
+function todayStr(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function nowIso(){ return new Date().toISOString(); }
+function newId(){ return "idea-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,8); }
+
+function approvalLabel(a){
+  if(!a || !a.state || a.state==="none") return "未申請";
+  if(a.state==="requested") return "確認待ち";
+  if(a.state==="approved") return "承認済み";
+  if(a.state==="rejected") return "差し戻し";
+  return "未申請";
+}
+function approvalClass(a){
+  if(!a) return "";
+  if(a.state==="requested") return "requested";
+  if(a.state==="approved") return "approved";
+  if(a.state==="rejected") return "rejected";
+  return "";
+}
+
+/* ---------- デモ用データ ---------- */
+function seedIdeas(){
+  return [
+    { id:newId(), title:"「仕事を辞めたい」と思ったときに、まずやる3つの整理", type:"テーマ解説（長尺）", pillar:"働き方の整理",
+      audience:"今の仕事を続けていいか迷う20〜30代", summary:"辞める／続けるの二択で悩む前に、疲れ・人間関係・仕事内容のどれが重いかを分けて考える回。第1回セミナー（2027-01-04）の前日に公開して、セミナーへの入口にする。",
+      status:"候補", assignee:"", due:"2027-01-03", links:"", seminarMemo:"",
+      planApproval:{state:"none"}, publishApproval:{state:"none"}, approvalHistory:"",
+      videoUrl:"", publishedAt:"", viewsMemo:"", createdBy:"（サンプル）", createdAt:nowIso(), updatedAt:nowIso(), version:1 },
+    { id:newId(), title:"副業詐欺の見分け方：始める前に確かめる3つのサイン", type:"テーマ解説（長尺）", pillar:"副業の見極め",
+      audience:"副業を始めたいが不安な人", summary:"「簡単作業で高収入」などの誘い文句と、契約前に確かめるポイントを一般的な注意喚起として整理する回。",
+      status:"候補", assignee:"", due:"", links:"", seminarMemo:"",
+      planApproval:{state:"none"}, publishApproval:{state:"none"}, approvalHistory:"",
+      videoUrl:"", publishedAt:"", viewsMemo:"", createdBy:"（サンプル）", createdAt:nowIso(), updatedAt:nowIso(), version:1 },
+    { id:newId(), title:"人間関係のモヤモヤを整理する、小さな3つのステップ", type:"テーマ解説（長尺）", pillar:"コミュニケーション術",
+      audience:"職場の人間関係に疲れている人", summary:"相手を変える話ではなく、自分の受け取り方と伝え方を小さく整える回。",
+      status:"候補", assignee:"", due:"", links:"", seminarMemo:"",
+      planApproval:{state:"none"}, publishApproval:{state:"none"}, approvalHistory:"",
+      videoUrl:"", publishedAt:"", viewsMemo:"", createdBy:"（サンプル）", createdAt:nowIso(), updatedAt:nowIso(), version:1 }
+  ];
+}
+function loadDemo(){
+  try{
+    var raw = localStorage.getItem(LS_KEY);
+    if(raw){ state.ideas = JSON.parse(raw); return; }
+  }catch(e){}
+  state.ideas = seedIdeas(); saveDemo();
+}
+function saveDemo(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(state.ideas)); }catch(e){}
+  setSave("保存しました（デモ）");
+}
+
+/* ---------- Firebase ---------- */
+var db=null, auth=null;
+function initFirebase(){
+  if(!window.FIREBASE_CONFIG || !window.firebase) return false;
+  try{
+    firebase.initializeApp(window.FIREBASE_CONFIG);
+    auth = firebase.auth(); db = firebase.firestore();
+    return true;
+  }catch(e){ console.error(e); return false; }
+}
+function startLive(){
+  state.mode = "live";
+  auth.onAuthStateChanged(function(user){
+    if(!user){ showLogin(); return; }
+    state.user = { email:user.email, name:user.displayName||user.email, photo:user.photoURL||"" };
+    $("userChip").classList.remove("hidden");
+    $("userPhoto").src = state.user.photo;
+    $("userName").textContent = state.user.name;
+    $("logoutBtn").classList.remove("hidden");
+    $("loginBtn").classList.add("hidden");
+    // メンバー確認
+    db.collection("members").doc(user.email).get().then(function(doc){
+      if(!doc.exists){
+        state.role = null;
+        $("pendingEmail").textContent = user.email;
+        $("pendingNotice").classList.add("show");
+        $("appMain").classList.add("hidden");
+        $("quickAddBtn").classList.add("hidden");
+        $("loginScreen").classList.add("hidden");
+        return;
+      }
+      state.role = (doc.data() && doc.data().role) || "member";
+      $("pendingNotice").classList.remove("show");
+      showApp();
+      if(state.unsub) state.unsub();
+      state.unsub = db.collection("ideas").orderBy("updatedAt","desc").onSnapshot(function(snap){
+        state.ideas = snap.docs.map(function(d){ var x=d.data(); x.id=d.id; return x; });
+        render();
+        setSave("共有データと同期済み");
+      }, function(err){ console.error(err); toast("データの読み込みでエラーがありました"); });
+    }).catch(function(err){ console.error(err); toast("メンバー確認でエラーがありました"); });
+  });
+}
+function signIn(){
+  if(state.mode==="live" && auth){
+    var provider = new firebase.auth.GoogleAuthProvider();
+    auth.signInWithPopup(provider).catch(function(){ auth.signInWithRedirect(provider); });
+  } else {
+    showApp();
+  }
+}
+function signOut(){ if(auth) auth.signOut(); location.reload(); }
+
+function showLogin(){
+  $("loginScreen").classList.remove("hidden");
+  $("appMain").classList.add("hidden");
+  $("quickAddBtn").classList.add("hidden");
+  $("loginBtn").classList.remove("hidden");
+}
+function showApp(){
+  $("loginScreen").classList.add("hidden");
+  $("appMain").classList.remove("hidden");
+  $("quickAddBtn").classList.remove("hidden");
+  render();
+}
+
+/* ---------- 保存（デモ／本番 共通インターフェース） ---------- */
+function persistCreate(idea){
+  if(state.mode==="live"){
+    setSave("保存中…");
+    return db.collection("ideas").add(idea).then(function(){ setSave("保存しました"); })
+      .catch(function(e){ console.error(e); toast("保存に失敗しました。通信を確認してもう一度お試しください"); });
+  }
+  state.ideas.unshift(idea); saveDemo(); render(); return Promise.resolve();
+}
+function persistUpdate(id, fields){
+  fields.updatedAt = nowIso();
+  if(state.mode==="live"){
+    setSave("保存中…");
+    var ref = db.collection("ideas").doc(id);
+    return db.runTransaction(function(tx){
+      return tx.get(ref).then(function(doc){
+        if(!doc.exists) throw new Error("not found");
+        var cur = doc.data();
+        if(typeof fields.version==="number" && typeof cur.version==="number" && fields.version !== cur.version){
+          throw new Error("conflict");
+        }
+        fields.version = (cur.version||1) + 1;
+        tx.update(ref, fields);
+      });
+    }).then(function(){ setSave("保存しました"); })
+    .catch(function(e){
+      console.error(e);
+      if(e && e.message==="conflict"){ toast("他の人が先に更新しました。最新の内容を確認してから、もう一度保存してください"); }
+      else toast("保存に失敗しました。通信を確認してもう一度お試しください");
+    });
+  }
+  for(var i=0;i<state.ideas.length;i++){
+    if(state.ideas[i].id===id){ Object.assign(state.ideas[i], fields); state.ideas[i].version=(state.ideas[i].version||1)+1; break; }
+  }
+  saveDemo(); render(); return Promise.resolve();
+}
+function persistDelete(id){
+  if(state.mode==="live"){
+    return db.collection("ideas").doc(id).delete().catch(function(e){ console.error(e); toast("削除に失敗しました"); });
+  }
+  state.ideas = state.ideas.filter(function(x){ return x.id!==id; });
+  saveDemo(); render(); return Promise.resolve();
+}
+
+/* ---------- 描画 ---------- */
+function filtered(){
+  var q = $("q").value.trim().toLowerCase();
+  var ft = $("fType").value, fp = $("fPillar").value, fa = $("fAssignee").value;
+  return state.ideas.filter(function(x){
+    if(ft && x.type!==ft) return false;
+    if(fp && x.pillar!==fp) return false;
+    if(fa && (x.assignee||"")!==fa) return false;
+    if(q){
+      var hay = ((x.title||"")+" "+(x.summary||"")+" "+(x.audience||"")).toLowerCase();
+      if(hay.indexOf(q)<0) return false;
+    }
+    return true;
+  });
+}
+function approvalTags(x){
+  var out = "";
+  var pa = x.planApproval||{state:"none"}, pu = x.publishApproval||{state:"none"};
+  if(pa.state==="requested" || pu.state==="requested") out += '<span class="tag warn">承認待ち</span>';
+  if(pa.state==="rejected" || pu.state==="rejected") out += '<span class="tag warn">差し戻しあり</span>';
+  if(x.status==="公開済み" ) out += '<span class="tag ok">公開済み</span>';
+  else if(pa.state==="approved" && pu.state==="approved") out += '<span class="tag ok">公開OK</span>';
+  else if(pa.state==="approved") out += '<span class="tag ok">企画承認済み</span>';
+  return out;
+}
+function cardHtml(x){
+  var meta = "";
+  if(x.assignee) meta += "<span>担当：" + esc(x.assignee) + "</span>";
+  if(x.due) meta += "<span>期限：" + esc(x.due) + "</span>";
+  return '<div class="card" data-id="'+esc(x.id)+'">'
+    + '<p class="t">'+esc(x.title)+'</p>'
+    + '<div class="tags"><span class="tag type">'+esc(x.type||"")+'</span>'
+    + (x.pillar?'<span class="tag">'+esc(x.pillar)+'</span>':"")
+    + approvalTags(x) + '</div>'
+    + (meta?'<div class="meta">'+meta+'</div>':"")
+    + '</div>';
+}
+function render(){
+  var items = filtered();
+  // ボード
+  var board = $("board"); board.innerHTML = "";
+  STATUSES.forEach(function(st){
+    var col = document.createElement("div"); col.className="col";
+    var list = items.filter(function(x){ return (x.status||"候補")===st; });
+    col.innerHTML = "<h3>"+esc(st)+'<span class="count">'+list.length+"</span></h3>"
+      + (list.length? list.map(cardHtml).join("") : '<div class="empty">まだありません</div>');
+    board.appendChild(col);
+  });
+  // 一覧
+  var tb = $("listBody"); tb.innerHTML = "";
+  items.forEach(function(x){
+    var tr = document.createElement("tr"); tr.setAttribute("data-id", x.id);
+    tr.innerHTML = "<td><strong>"+esc(x.title)+"</strong></td><td>"+esc(x.type||"")+"</td><td>"+esc(x.pillar||"")+"</td><td>"+esc(x.status||"候補")+"</td><td>"+esc(x.assignee||"")+"</td><td>"+esc(x.due||"")+"</td><td>"+esc(approvalLabel(x.planApproval))+"／"+esc(approvalLabel(x.publishApproval))+"</td>";
+    tb.appendChild(tr);
+  });
+  // 担当フィルター再構築
+  var fa = $("fAssignee"); var cur = fa.value;
+  var names = {};
+  state.ideas.forEach(function(x){ if(x.assignee) names[x.assignee]=1; });
+  fa.innerHTML = '<option value="">担当：すべて</option>' + Object.keys(names).sort().map(function(n){ return '<option'+(n===cur?" selected":"")+'>'+esc(n)+"</option>"; }).join("");
+  // クリック
+  Array.prototype.forEach.call(document.querySelectorAll("[data-id]"), function(el){
+    el.addEventListener("click", function(){ openDrawer(el.getAttribute("data-id")); });
+  });
+  $("board").style.display = state.view==="board" ? "flex" : "none";
+  $("listwrap").style.display = state.view==="list" ? "block" : "none";
+  $("vBoard").classList.toggle("on", state.view==="board");
+  $("vList").classList.toggle("on", state.view==="list");
+}
+
+/* ---------- 詳細ドロワー ---------- */
+function fieldText(id,label,val,ph){ return '<div class="field"><label for="'+id+'">'+label+'</label><input id="'+id+'" value="'+esc(val||"")+'" placeholder="'+esc(ph||"")+'"></div>'; }
+function fieldArea(id,label,val,ph){ return '<div class="field"><label for="'+id+'">'+label+'</label><textarea id="'+id+'" placeholder="'+esc(ph||"")+'">'+esc(val||"")+'</textarea></div>'; }
+function fieldSel(id,label,opts,val){
+  var o = opts.map(function(v){ return '<option value="'+esc(v)+'"'+(v===val?" selected":"")+">"+esc(v)+"</option>"; }).join("");
+  return '<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'">'+o+"</select></div>";
+}
+function approvalBox(kind, label, a){
+  a = a||{state:"none"};
+  var isAdmin = state.mode==="demo" || state.role==="admin";
+  var html = '<div class="approval-box"><h4>'+label+'：<span class="status-pill '+approvalClass(a)+'">'+approvalLabel(a)+"</span></h4>";
+  if(a.by) html += '<div class="history">最終更新：'+esc(a.by)+"／"+esc((a.at||"").slice(0,16).replace("T"," "))+"</div>";
+  if(a.state==="rejected" && a.reason) html += '<div class="history">差し戻しの理由：'+esc(a.reason)+"</div>";
+  html += '<div class="row">';
+  if(!isAdmin){
+    html += '<button class="btn small" data-appr="'+kind+':request">承認を依頼する</button>';
+  } else {
+    html += '<button class="btn small primary" data-appr="'+kind+':approve">承認する</button>';
+    html += '<button class="btn small danger" data-appr="'+kind+':reject">差し戻す</button>';
+    if(state.mode==="demo") html += '<span class="history">※デモモードでは全員が承認ボタンを押せます</span>';
+  }
+  html += "</div></div>";
+  return html;
+}
+function openDrawer(id){
+  var x = null;
+  state.ideas.forEach(function(it){ if(it.id===id) x=it; });
+  if(!x) return;
+  state.currentId = id;
+  var b = $("drawerBody");
+  b.innerHTML =
+      fieldText("dTitle","タイトル案",x.title)
+    + '<div class="grid2">'
+    + fieldSel("dType","動画の型",TYPES,x.type||TYPES[0])
+    + fieldSel("dPillar","柱",PILLARS,x.pillar||PILLARS[3])
+    + "</div>"
+    + fieldText("dAudience","対象（誰に向けた動画か）",x.audience)
+    + fieldArea("dSummary","概要",x.summary)
+    + '<div class="grid2">'
+    + fieldSel("dStatus","状態",STATUSES,x.status||"候補")
+    + fieldText("dAssignee","担当",x.assignee,"例：真衣")
+    + "</div>"
+    + '<div class="grid2">'
+    + '<div class="field"><label for="dDue">期限</label><input id="dDue" type="date" value="'+esc(x.due||"")+'"></div>'
+    + fieldText("dLinks","関連リンク（台本・素材など）",x.links)
+    + "</div>"
+    + fieldArea("dSeminar","セミナー連動メモ（元セミナー・該当の時間帯など）",x.seminarMemo)
+    + approvalBox("plan","企画承認（制作へ進めてよいか）",x.planApproval)
+    + approvalBox("publish","公開承認（最終の動画・タイトル・概要欄の確認）",x.publishApproval)
+    + (x.approvalHistory ? '<div class="field"><label>承認の履歴</label><div class="history">'+esc(x.approvalHistory)+"</div></div>" : "")
+    + '<div class="grid2">'
+    + fieldText("dVideoUrl","公開した動画のURL",x.videoUrl)
+    + '<div class="field"><label for="dPublishedAt">公開日</label><input id="dPublishedAt" type="date" value="'+esc(x.publishedAt||"")+'"></div>'
+    + "</div>"
+    + fieldArea("dViews","再生数のメモ（数字と確認した日）",x.viewsMemo,"例：公開1週間で 320回（2027-01-10確認）")
+    + '<div class="history">作成：'+esc(x.createdBy||"")+"／"+esc((x.createdAt||"").slice(0,10))+"　更新："+esc((x.updatedAt||"").slice(0,16).replace("T"," "))+"</div>";
+  $("deleteBtn").classList.toggle("hidden", !(state.mode==="demo" || state.role==="admin"));
+  $("overlay").classList.add("open");
+  $("drawer").classList.add("open");
+  Array.prototype.forEach.call(b.querySelectorAll("[data-appr]"), function(btn){
+    btn.addEventListener("click", function(){ handleApproval(btn.getAttribute("data-appr"), x); });
+  });
+}
+function closeDrawer(){
+  $("overlay").classList.remove("open");
+  $("drawer").classList.remove("open");
+  state.currentId = null;
+}
+function collectFields(x){
+  return {
+    title: $("dTitle").value.trim(),
+    type: $("dType").value, pillar: $("dPillar").value,
+    audience: $("dAudience").value.trim(), summary: $("dSummary").value.trim(),
+    status: $("dStatus").value, assignee: $("dAssignee").value.trim(),
+    due: $("dDue").value, links: $("dLinks").value.trim(),
+    seminarMemo: $("dSeminar").value.trim(),
+    videoUrl: $("dVideoUrl").value.trim(), publishedAt: $("dPublishedAt").value,
+    viewsMemo: $("dViews").value.trim(),
+    version: x.version||1
+  };
+}
+function handleApproval(spec, x){
+  var parts = spec.split(":"); var kind = parts[0], action = parts[1];
+  var key = kind==="plan" ? "planApproval" : "publishApproval";
+  var label = kind==="plan" ? "企画承認" : "公開承認";
+  var me = state.mode==="demo" ? "（デモ）" : (state.user? state.user.email : "");
+  var cur = Object.assign({}, x[key]||{state:"none"});
+  var histLine = "";
+  if(action==="request"){
+    cur = { state:"requested", by:me, at:nowIso() };
+    histLine = todayStr()+" "+label+"：承認を依頼（"+me+"）";
+  } else if(action==="approve"){
+    cur = { state:"approved", by:me, at:nowIso() };
+    histLine = todayStr()+" "+label+"：承認（"+me+"）";
+  } else if(action==="reject"){
+    var reason = window.prompt("差し戻しの理由を入力してください（任意）","");
+    if(reason===null) return;
+    cur = { state:"rejected", by:me, at:nowIso(), reason:reason||"" };
+    histLine = todayStr()+" "+label+"：差し戻し（"+me+"）"+(reason? "／"+reason : "");
+  }
+  var fields = collectFields(x);
+  fields[key] = cur;
+  fields.approvalHistory = ((x.approvalHistory||"") + (x.approvalHistory?"\n":"") + histLine);
+  // 承認したら状態も進める（企画承認→企画中、公開承認→公開済み）
+  if(action==="approve" && kind==="plan" && fields.status==="候補") fields.status = "企画中";
+  if(action==="approve" && kind==="publish") fields.status = "公開済み";
+  persistUpdate(x.id, fields).then(function(){ toast(label+"を更新しました"); closeDrawer(); });
+}
+
+/* ---------- CSV ---------- */
+function exportCsv(){
+  var head = ["タイトル","型","柱","対象","概要","状態","担当","期限","企画承認","公開承認","動画URL","公開日","再生数メモ","作成者","作成日"];
+  function cell(v){ return '"'+String(v==null?"":v).replace(/"/g,'""')+'"'; }
+  var lines = [head.map(cell).join(",")];
+  state.ideas.forEach(function(x){
+    lines.push([x.title,x.type,x.pillar,x.audience,x.summary,x.status,x.assignee,x.due,
+      approvalLabel(x.planApproval),approvalLabel(x.publishApproval),x.videoUrl,x.publishedAt,x.viewsMemo,x.createdBy,(x.createdAt||"").slice(0,10)].map(cell).join(","));
+  });
+  var blob = new Blob(["\ufeff"+lines.join("\r\n")], {type:"text/csv"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "youtube-planner-" + todayStr() + ".csv";
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  toast("CSVを書き出しました");
+}
+
+/* ---------- 初期化 ---------- */
+function init(){
+  // フィルター選択肢
+  $("fType").innerHTML = '<option value="">型：すべて</option>' + TYPES.map(function(t){ return "<option>"+esc(t)+"</option>"; }).join("");
+  $("fPillar").innerHTML = '<option value="">柱：すべて</option>' + PILLARS.map(function(t){ return "<option>"+esc(t)+"</option>"; }).join("");
+  $("qaType").innerHTML = TYPES.map(function(t){ return "<option>"+esc(t)+"</option>"; }).join("");
+
+  ["q","fType","fPillar","fAssignee"].forEach(function(id){ $(id).addEventListener("input", render); $(id).addEventListener("change", render); });
+  $("vBoard").addEventListener("click", function(){ state.view="board"; render(); });
+  $("vList").addEventListener("click", function(){ state.view="list"; render(); });
+  $("exportBtn").addEventListener("click", exportCsv);
+  $("loginBtn").addEventListener("click", signIn);
+  $("loginBtn2").addEventListener("click", signIn);
+  $("logoutBtn").addEventListener("click", signOut);
+  $("quickAddBtn").addEventListener("click", function(){ $("qaTitle").value=""; $("qaMemo").value=""; $("quickModal").classList.add("open"); $("qaTitle").focus(); });
+  $("qaCancel").addEventListener("click", function(){ $("quickModal").classList.remove("open"); });
+  $("qaSubmit").addEventListener("click", function(){
+    var title = $("qaTitle").value.trim();
+    if(!title){ toast("タイトル案を入れてください"); return; }
+    var idea = { title:title, type:$("qaType").value, pillar:"その他", audience:"", summary:$("qaMemo").value.trim(),
+      status:"候補", assignee:"", due:"", links:"", seminarMemo:"",
+      planApproval:{state:"none"}, publishApproval:{state:"none"}, approvalHistory:"",
+      videoUrl:"", publishedAt:"", viewsMemo:"",
+      createdBy: state.mode==="demo" ? "（デモ）" : (state.user? state.user.email : ""),
+      createdAt:nowIso(), updatedAt:nowIso(), version:1 };
+    persistCreate(idea).then(function(){ $("quickModal").classList.remove("open"); toast("ネタを追加しました"); });
+  });
+  $("closeDrawer").addEventListener("click", closeDrawer);
+  $("overlay").addEventListener("click", closeDrawer);
+  $("saveBtn").addEventListener("click", function(){
+    if(!state.currentId) return;
+    var x=null; state.ideas.forEach(function(it){ if(it.id===state.currentId) x=it; });
+    if(!x) return;
+    var fields = collectFields(x);
+    if(!fields.title){ toast("タイトル案を入れてください"); return; }
+    persistUpdate(x.id, fields).then(function(){ toast("保存しました"); closeDrawer(); });
+  });
+  $("deleteBtn").addEventListener("click", function(){
+    if(!state.currentId) return;
+    if(!window.confirm("この企画を削除します。よろしいですか？")) return;
+    persistDelete(state.currentId).then(function(){ toast("削除しました"); closeDrawer(); });
+  });
+
+  if(initFirebase()){
+    $("demoNotice").classList.remove("show");
+    startLive();
+  } else {
+    state.mode = "demo";
+    $("demoNotice").classList.add("show");
+    $("demoNotice").style.display = "block";
+    loadDemo();
+    showApp();
+    setSave("デモモード");
+  }
+
+  if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(function(){}); }
+}
+document.addEventListener("DOMContentLoaded", init);
+})();

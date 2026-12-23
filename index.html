@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>人生百年時代 YouTube企画ボード</title>
+<meta name="description" content="チャンネル「人生百年時代」の企画（ネタ）管理ボード。ネタ出しから承認・制作・公開までをチームで共有します。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<meta name="theme-color" content="#1c110a">
+<style>
+:root{
+  --bg:#faf6ef; --surface:#ffffff; --ink:#2b1a10; --muted:#8a7460;
+  --brand:#1c110a; --gold:#c9a227; --gold-soft:#f3e9cf;
+  --line:#e7dcc9; --danger:#b3261e; --ok:#2e7d32;
+  --chip:#f1e8d8; --radius:14px;
+  --shadow:0 2px 10px rgba(43,26,16,.08);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;font-size:15px;line-height:1.55}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit}
+a{color:#8a6d1f}
+
+/* header */
+header{position:sticky;top:0;z-index:20;background:var(--brand);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow)}
+header img{width:34px;height:34px;border-radius:8px}
+header .ttl{font-weight:700;font-size:16px;letter-spacing:.02em}
+header .ttl small{display:block;font-weight:400;font-size:11px;color:#d8c9a8}
+header .spacer{flex:1}
+.save-state{font-size:12px;color:#d8c9a8;min-width:64px;text-align:right}
+.user-chip{display:flex;align-items:center;gap:8px;font-size:13px}
+.user-chip img{width:28px;height:28px;border-radius:50%}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:7px 14px;font-size:13px}
+.btn:hover{border-color:var(--gold)}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:#1c110a;font-weight:700}
+.btn.dark{background:var(--brand);color:#fff;border-color:var(--brand)}
+.btn.danger{color:var(--danger);border-color:#e5b6b3}
+.btn.small{padding:4px 10px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* toolbar */
+.toolbar{position:sticky;top:54px;z-index:15;background:var(--bg);padding:10px 14px 6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.toolbar input[type=search]{flex:1;min-width:150px;padding:9px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.toolbar select{padding:9px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.view-toggle{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.view-toggle button{border:0;background:var(--surface);padding:8px 14px;font-size:13px}
+.view-toggle button.on{background:var(--brand);color:#fff}
+
+/* board */
+.board{display:flex;gap:12px;overflow-x:auto;padding:8px 14px 90px;align-items:flex-start}
+.col{flex:0 0 272px;background:#f4ecdc;border:1px solid var(--line);border-radius:var(--radius);padding:10px;min-height:120px}
+.col h3{margin:2px 4px 10px;font-size:13px;color:#6d573f;display:flex;justify-content:space-between;align-items:center}
+.col h3 .count{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;box-shadow:var(--shadow);cursor:pointer}
+.card:hover{border-color:var(--gold)}
+.card .t{font-weight:700;font-size:14px;margin:0 0 6px}
+.tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.tag{font-size:11px;background:var(--chip);border-radius:999px;padding:2px 8px;color:#6d573f}
+.tag.type{background:var(--gold-soft);color:#7a5c00;font-weight:700}
+.tag.warn{background:#fbe3e1;color:var(--danger);font-weight:700}
+.tag.ok{background:#e2f0e3;color:var(--ok);font-weight:700}
+.meta{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px}
+.empty{font-size:12px;color:var(--muted);text-align:center;padding:14px 0}
+
+/* list view */
+.listwrap{padding:8px 14px 90px;display:none}
+table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:13px;vertical-align:top}
+th{background:#f4ecdc;color:#6d573f;font-size:12px}
+tr[data-id]{cursor:pointer}
+tr[data-id]:hover td{background:#fdf9f0}
+
+/* FAB */
+.fab{position:fixed;right:16px;bottom:16px;z-index:30;background:var(--gold);color:#1c110a;border:0;border-radius:999px;padding:14px 22px;font-weight:800;font-size:15px;box-shadow:0 6px 18px rgba(43,26,16,.3)}
+
+/* drawer / modal */
+.overlay{position:fixed;inset:0;background:rgba(28,17,10,.5);z-index:40;display:none}
+.overlay.open{display:block}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(520px,100%);background:var(--surface);z-index:41;transform:translateX(105%);transition:transform .22s ease;display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.drawer header{position:static;background:var(--surface);color:var(--ink);box-shadow:none;border-bottom:1px solid var(--line);padding:14px}
+.drawer .body{overflow-y:auto;padding:14px;flex:1}
+.drawer .foot{border-top:1px solid var(--line);padding:12px 14px;display:flex;gap:8px;flex-wrap:wrap}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:700}
+.field input,.field select,.field textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.field textarea{min-height:74px;resize:vertical}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.approval-box{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:#fdf9f0}
+.approval-box h4{margin:0 0 6px;font-size:13px}
+.approval-box .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.status-pill{font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;background:var(--chip)}
+.status-pill.requested{background:#fdeec2}
+.status-pill.approved{background:#e2f0e3;color:var(--ok)}
+.status-pill.rejected{background:#fbe3e1;color:var(--danger)}
+.history{font-size:12px;color:var(--muted);white-space:pre-wrap}
+.modal{position:fixed;inset:0;z-index:50;display:none;align-items:flex-end;justify-content:center}
+.modal.open{display:flex}
+.modal .sheet{background:var(--surface);width:min(520px,100%);border-radius:18px 18px 0 0;padding:18px;box-shadow:var(--shadow)}
+.modal h3{margin:0 0 12px}
+@media(min-width:640px){.modal{align-items:center}.modal .sheet{border-radius:18px}}
+
+/* login / notice */
+.center{max-width:420px;margin:12vh auto;padding:24px;text-align:center}
+.center img{width:84px;height:84px;border-radius:20px}
+.notice{max-width:720px;margin:14px auto 0;padding:10px 14px;background:#fdf3d7;border:1px solid #e8d48b;border-radius:12px;font-size:13px;display:none}
+.notice.show{display:block}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(20px);background:var(--brand);color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:92vw;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+
+<header>
+  <img src="icon.png" alt="">
+  <div class="ttl">YouTube企画ボード<small>人生百年時代（@jinsei100nen_jp）</small></div>
+  <div class="spacer"></div>
+  <div class="save-state" id="saveState"></div>
+  <div class="user-chip hidden" id="userChip"><img id="userPhoto" alt=""><span id="userName"></span></div>
+  <button class="btn small hidden" id="logoutBtn">ログアウト</button>
+  <button class="btn small primary hidden" id="loginBtn">Googleでログイン</button>
+</header>
+
+<div class="notice" id="demoNotice">いまは<strong>お試し表示（デモモード）</strong>です。入力した内容はこの端末の中だけに保存され、チームには共有されません。共有の準備が整うと、ログインして全員で同じボードが見られるようになります。</div>
+<div class="notice" id="pendingNotice">ログインはできました。まだメンバー登録が済んでいないため、ボードは表示されません。管理者に「メンバー登録」をお願いしてください（あなたのメールアドレス：<span id="pendingEmail"></span>）。</div>
+
+<main id="appMain" class="hidden">
+  <div class="toolbar">
+    <input type="search" id="q" placeholder="タイトルや概要で探す">
+    <select id="fType"><option value="">型：すべて</option></select>
+    <select id="fPillar"><option value="">柱：すべて</option></select>
+    <select id="fAssignee"><option value="">担当：すべて</option></select>
+    <div class="view-toggle">
+      <button id="vBoard" class="on">ボード</button><button id="vList">一覧</button>
+    </div>
+    <button class="btn" id="exportBtn">CSV書き出し</button>
+  </div>
+  <div class="board" id="board"></div>
+  <div class="listwrap" id="listwrap"><table>
+    <thead><tr><th>タイトル</th><th>型</th><th>柱</th><th>状態</th><th>担当</th><th>期限</th><th>承認</th></tr></thead>
+    <tbody id="listBody"></tbody>
+  </table></div>
+</main>
+
+<section class="center" id="loginScreen">
+  <img src="icon.png" alt="人生百年時代">
+  <h1 style="font-size:20px;margin:14px 0 6px">YouTube企画ボード</h1>
+  <p style="color:var(--muted);font-size:14px">チャンネル「人生百年時代」の企画を、チームみんなで出し合い、進み具合を共有するためのボードです。</p>
+  <button class="btn primary" id="loginBtn2" style="padding:12px 22px;font-size:15px">Googleでログイン</button>
+  <p style="color:var(--muted);font-size:12px;margin-top:12px">登録されたメンバーだけが使えます。</p>
+</section>
+
+<button class="fab hidden" id="quickAddBtn">＋ ネタを追加</button>
+
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer" aria-label="企画の詳細">
+  <header>
+    <div class="ttl" style="font-size:15px">企画の詳細</div>
+    <div class="spacer"></div>
+    <button class="btn small" id="closeDrawer">閉じる</button>
+  </header>
+  <div class="body" id="drawerBody"></div>
+  <div class="foot">
+    <button class="btn primary" id="saveBtn">保存する</button>
+    <button class="btn danger hidden" id="deleteBtn">この企画を削除</button>
+  </div>
+</aside>
+
+<div class="modal" id="quickModal">
+  <div class="sheet">
+    <h3>ネタを追加</h3>
+    <div class="field"><label>タイトル案（必須）</label><input id="qaTitle" placeholder="例：「辞めたい」と思ったときの3つの整理"></div>
+    <div class="field"><label>動画の型（必須）</label><select id="qaType"></select></div>
+    <div class="field"><label>ひとことメモ（任意）</label><textarea id="qaMemo" style="min-height:52px" placeholder="思いついた背景や、誰向けかなど"></textarea></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn" id="qaCancel">やめる</button>
+      <button class="btn primary" id="qaSubmit">追加する</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="firebase-config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
