@@ -209,6 +209,17 @@ function approvalTags(x){
   else if(pa.state==="approved") out += '<span class="tag ok">企画承認済み</span>';
   return out;
 }
+function dueBadge(x){
+  if(!x.due) return "";
+  if(x.status==="公開済み" || x.status==="見送り") return "";
+  var due = new Date(x.due+"T00:00:00");
+  var now = new Date(); now.setHours(0,0,0,0);
+  var days = Math.round((due - now)/86400000);
+  if(days < 0) return '<span class="tag warn">期限超過</span>';
+  if(days === 0) return '<span class="tag soon">今日まで</span>';
+  if(days <= 3) return '<span class="tag soon">あと' + days + '日</span>';
+  return "";
+}
 function cardHtml(x){
   var meta = "";
   if(x.assignee) meta += "<span>担当：" + esc(x.assignee) + "</span>";
@@ -218,7 +229,7 @@ function cardHtml(x){
     + '<p class="t">'+esc(x.title)+'</p>'
     + '<div class="tags"><span class="tag type">'+esc(x.type||"")+'</span>'
     + (x.pillar?'<span class="tag">'+esc(x.pillar)+'</span>':"")
-    + approvalTags(x) + '</div>'
+    + approvalTags(x) + dueBadge(x) + '</div>'
     + (meta?'<div class="meta">'+meta+'</div>':"")
     + '</div>';
 }
@@ -249,6 +260,31 @@ function render(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-id]"), function(el){
     el.addEventListener("click", function(){ openDrawer(el.getAttribute("data-id")); });
   });
+  // 状態ジャンプ（スマホ用チップ）
+  var nav = $("colNav");
+  if(nav){
+    nav.innerHTML = "";
+    STATUSES.forEach(function(st, idx){
+      var n = items.filter(function(x){ return (x.status||"候補")===st; }).length;
+      var btn = document.createElement("button");
+      btn.innerHTML = esc(st) + " <b>" + n + "</b>";
+      btn.addEventListener("click", function(){
+        state.view = "board"; render();
+        var col = $("board").children[idx];
+        if(col) col.scrollIntoView({ behavior:"smooth", inline:"start", block:"nearest" });
+      });
+      nav.appendChild(btn);
+    });
+    nav.style.display = state.view==="board" ? "" : "none";
+  }
+  // 公開済みの集計
+  var sl = $("statsLine");
+  if(sl){
+    var pubs = state.ideas.filter(function(x){ return x.status==="公開済み"; });
+    var total = 0, hasViews = false;
+    pubs.forEach(function(x){ if(x.ytViews!==null && x.ytViews!==undefined && x.ytViews!==""){ total += Number(x.ytViews)||0; hasViews = true; } });
+    sl.textContent = pubs.length ? ("公開済み " + pubs.length + "本" + (hasViews ? "／合計 ▶ " + total.toLocaleString() + "回（YouTube同期時点）" : "")) : "";
+  }
   $("board").style.display = state.view==="board" ? "flex" : "none";
   $("listwrap").style.display = state.view==="list" ? "block" : "none";
   $("vBoard").classList.toggle("on", state.view==="board");

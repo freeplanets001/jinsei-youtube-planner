@@ -110,13 +110,47 @@ tr[data-id]:hover td{background:#fdf9f0}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(20px);background:var(--brand);color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:92vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .hidden{display:none!important}
+.tag.soon{background:#fdeec2;color:#7a5c00;font-weight:700}
+.statsline{font-size:12px;color:var(--muted);width:100%}
+.colnav{display:none}
+
+/* スマホ最適化 */
+@media(max-width:640px){
+  header{padding:8px 10px;gap:8px}
+  header img{width:30px;height:30px}
+  header .ttl{font-size:14px}
+  header .ttl small{font-size:10px}
+  .save-state{display:none}
+  .user-chip span{display:none}
+  .toolbar{top:47px;padding:8px 10px 4px;gap:6px}
+  .toolbar input[type=search]{flex:1 1 100%;min-width:0;padding:10px 12px}
+  .toolbar select{flex:1;padding:9px 6px;font-size:13px;min-width:0}
+  .toolbar .btn{flex:1;padding:9px 6px;font-size:12px;white-space:nowrap}
+  .view-toggle{flex:0 0 auto}
+  .view-toggle button{padding:9px 12px}
+  .colnav{display:flex;gap:6px;overflow-x:auto;padding:8px 10px 0;scrollbar-width:none}
+  .colnav::-webkit-scrollbar{display:none}
+  .colnav button{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:12px}
+  .colnav button b{color:#7a5c00}
+  .board{padding:8px 10px calc(96px + env(safe-area-inset-bottom));scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+  .col{flex-basis:86vw;scroll-snap-align:start}
+  .card{padding:12px}
+  .listwrap{padding:8px 10px calc(96px + env(safe-area-inset-bottom))}
+  th,td{padding:8px 7px;font-size:12px}
+  th:nth-child(3),td:nth-child(3),th:nth-child(5),td:nth-child(5){display:none}
+  .grid2{grid-template-columns:1fr}
+  .fab{bottom:calc(14px + env(safe-area-inset-bottom));right:12px;padding:13px 18px}
+  .toast{bottom:calc(80px + env(safe-area-inset-bottom))}
+  .drawer .foot{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+  .notice{margin:10px 10px 0}
+}
 </style>
 </head>
 <body>
 
 <header>
   <img src="icon.png" alt="">
-  <div class="ttl">YouTube企画ボード<small>人生百年時代（@jinsei100nen_jp）</small></div>
+  <div class="ttl">YouTube企画ボード<small>人生百年時代（@jinsei100nenjp）</small></div>
   <div class="spacer"></div>
   <div class="save-state" id="saveState"></div>
   <div class="user-chip hidden" id="userChip"><img id="userPhoto" alt=""><span id="userName"></span></div>
@@ -138,7 +172,9 @@ tr[data-id]:hover td{background:#fdf9f0}
     </div>
     <button class="btn" id="ytSyncBtn">▶ YouTubeと同期</button>
     <button class="btn" id="exportBtn">CSV書き出し</button>
+    <span class="statsline" id="statsLine"></span>
   </div>
+  <nav class="colnav" id="colNav" aria-label="状態へ移動"></nav>
   <section id="ytPanel" style="display:none;background:#fff;border:1px solid #e5d9c8;border-radius:14px;padding:12px 14px;margin-bottom:12px">
     <h3 style="margin:0 0 6px;font-size:14px">チャンネルの動画（まだ企画に紐づいていないもの）</h3>
     <div id="ytPanelList"></div>
