@@ -213,6 +213,7 @@ function cardHtml(x){
   var meta = "";
   if(x.assignee) meta += "<span>担当：" + esc(x.assignee) + "</span>";
   if(x.due) meta += "<span>期限：" + esc(x.due) + "</span>";
+  if(x.ytViews!==null && x.ytViews!==undefined && x.ytViews!=="") meta += "<span>\u25B6 " + Number(x.ytViews).toLocaleString() + "回</span>";
   return '<div class="card" data-id="'+esc(x.id)+'">'
     + '<p class="t">'+esc(x.title)+'</p>'
     + '<div class="tags"><span class="tag type">'+esc(x.type||"")+'</span>'
@@ -309,6 +310,7 @@ function openDrawer(id){
     + '<div class="field"><label for="dPublishedAt">公開日</label><input id="dPublishedAt" type="date" value="'+esc(x.publishedAt||"")+'"></div>'
     + "</div>"
     + fieldArea("dViews","再生数のメモ（数字と確認した日）",x.viewsMemo,"例：公開1週間で 320回（2027-01-10確認）")
+    + (x.ytViews!==null && x.ytViews!==undefined && x.ytViews!=="" ? '<div class="field"><label>再生数（YouTubeから自動取得）</label><div style="font-size:14px;padding:4px 0">\u25B6 ' + Number(x.ytViews).toLocaleString() + '回' + (x.ytSyncedAt ? ' <span style="color:#8a7a63;font-size:12px">（' + esc(x.ytSyncedAt.slice(0,10)) + '時点）</span>' : '') + '</div></div>' : "")
     + '<div class="history">作成：'+esc(x.createdBy||"")+"／"+esc((x.createdAt||"").slice(0,10))+"　更新："+esc((x.updatedAt||"").slice(0,16).replace("T"," "))+"</div>";
   $("deleteBtn").classList.toggle("hidden", !(state.mode==="demo" || state.role==="admin"));
   $("overlay").classList.add("open");
@@ -400,6 +402,95 @@ function uiModal(opts){
   if(inp) inp.focus();
 }
 
+
+/* ---------- YouTube同期（読み取り専用） ---------- */
+function extractVideoId(url){
+  if(!url) return null;
+  var m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/))([\w-]{6,})/);
+  return m ? m[1] : null;
+}
+function parseDuration(iso){
+  var m = String(iso||"").match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if(!m) return 0;
+  return (parseInt(m[1]||"0",10)*3600) + (parseInt(m[2]||"0",10)*60) + parseInt(m[3]||"0",10);
+}
+function ytFetch(path){
+  return fetch("https://www.googleapis.com/youtube/v3/" + path + (path.indexOf("?")>=0?"&":"?") + "key=" + YT_API_KEY)
+    .then(function(r){ if(!r.ok) throw new Error("YouTube API error " + r.status); return r.json(); });
+}
+var ytUnlinked = [];
+function renderYtPanel(){
+  var panel = document.getElementById("ytPanel");
+  var list = document.getElementById("ytPanelList");
+  if(!ytUnlinked.length){ panel.style.display = "none"; list.innerHTML = ""; return; }
+  panel.style.display = "block";
+  list.innerHTML = ytUnlinked.map(function(v, i){
+    return '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px dashed #e5d9c8">'
+      + '<span style="flex:1;font-size:13px">' + esc(v.title) + ' <span style="color:#8a7a63">（' + Number(v.views).toLocaleString() + '回）</span></span>'
+      + '<button class="btn small primary" data-yt-add="' + i + '">企画として登録</button></div>';
+  }).join("");
+  Array.prototype.forEach.call(list.querySelectorAll("[data-yt-add]"), function(btn){
+    btn.addEventListener("click", function(){
+      var v = ytUnlinked[parseInt(btn.getAttribute("data-yt-add"), 10)];
+      var x = newIdea();
+      x.title = v.title;
+      x.type = v.durationSec <= 60 ? "Shorts" : "テーマ解説（長尺）";
+      x.status = "公開済み";
+      x.videoUrl = "https://www.youtube.com/watch?v=" + v.id;
+      x.publishedAt = v.publishedAt ? v.publishedAt.slice(0,10) : "";
+      x.ytViews = v.views;
+      x.ytSyncedAt = nowIso();
+      persistAdd(x).then(function(){
+        ytUnlinked = ytUnlinked.filter(function(w){ return w.id !== v.id; });
+        renderYtPanel(); toast("企画として登録しました");
+      });
+    });
+  });
+}
+function syncYouTube(){
+  if(state.mode === "demo"){ toast("デモモードでは同期できません"); return; }
+  if(!YT_API_KEY){ toast("YouTube連携は準備中です"); return; }
+  toast("YouTubeと同期しています…");
+  ytFetch("channels?part=contentDetails&id=" + YT_CHANNEL_ID).then(function(d){
+    var items = d.items || [];
+    if(!items.length) throw new Error("チャンネルが見つかりません");
+    var uploads = items[0].contentDetails.relatedPlaylists.uploads;
+    return ytFetch("playlistItems?part=contentDetails&maxResults=50&playlistId=" + uploads);
+  }).then(function(d){
+    var ids = (d.items || []).map(function(it){ return it.contentDetails.videoId; });
+    if(!ids.length){ toast("チャンネルに動画がまだありません"); ytUnlinked = []; renderYtPanel(); return null; }
+    return ytFetch("videos?part=snippet,statistics,contentDetails&id=" + ids.join(","));
+  }).then(function(d){
+    if(!d) return;
+    var byId = {};
+    (d.items || []).forEach(function(v){
+      byId[v.id] = {
+        id: v.id,
+        title: v.snippet.title,
+        views: v.statistics && v.statistics.viewCount !== undefined ? parseInt(v.statistics.viewCount, 10) : 0,
+        publishedAt: v.snippet.publishedAt || "",
+        durationSec: parseDuration(v.contentDetails && v.contentDetails.duration)
+      };
+    });
+    var linkedIds = {};
+    var jobs = [];
+    state.ideas.forEach(function(x){
+      var vid = extractVideoId(x.videoUrl);
+      if(vid) linkedIds[vid] = true;
+      if(vid && byId[vid] && String(x.ytViews===undefined?"":x.ytViews) !== String(byId[vid].views)){
+        jobs.push(persistUpdate(x.id, { ytViews: byId[vid].views, ytSyncedAt: nowIso() }));
+      }
+    });
+    ytUnlinked = Object.keys(byId).map(function(k){ return byId[k]; }).filter(function(v){ return !linkedIds[v.id]; });
+    return Promise.all(jobs).then(function(){
+      renderYtPanel();
+      toast("同期しました：動画" + Object.keys(byId).length + "本／再生数を更新 " + jobs.length + "件");
+    });
+  }).catch(function(e){
+    toast("同期に失敗しました（" + e.message + "）");
+  });
+}
+
 /* ---------- CSV ---------- */
 function exportCsv(){
   var head = ["タイトル","型","柱","対象","概要","状態","担当","期限","企画承認","公開承認","動画URL","公開日","再生数メモ","作成者","作成日"];
@@ -429,6 +520,7 @@ function init(){
   $("vBoard").addEventListener("click", function(){ state.view="board"; render(); });
   $("vList").addEventListener("click", function(){ state.view="list"; render(); });
   $("exportBtn").addEventListener("click", exportCsv);
+  $("ytSyncBtn").addEventListener("click", syncYouTube);
   $("loginBtn").addEventListener("click", signIn);
   $("loginBtn2").addEventListener("click", signIn);
   $("logoutBtn").addEventListener("click", signOut);

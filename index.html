@@ -136,8 +136,13 @@ tr[data-id]:hover td{background:#fdf9f0}
     <div class="view-toggle">
       <button id="vBoard" class="on">ボード</button><button id="vList">一覧</button>
     </div>
+    <button class="btn" id="ytSyncBtn">▶ YouTubeと同期</button>
     <button class="btn" id="exportBtn">CSV書き出し</button>
   </div>
+  <section id="ytPanel" style="display:none;background:#fff;border:1px solid #e5d9c8;border-radius:14px;padding:12px 14px;margin-bottom:12px">
+    <h3 style="margin:0 0 6px;font-size:14px">チャンネルの動画（まだ企画に紐づいていないもの）</h3>
+    <div id="ytPanelList"></div>
+  </section>
   <div class="board" id="board"></div>
   <div class="listwrap" id="listwrap"><table>
     <thead><tr><th>タイトル</th><th>型</th><th>柱</th><th>状態</th><th>担当</th><th>期限</th><th>承認</th></tr></thead>
