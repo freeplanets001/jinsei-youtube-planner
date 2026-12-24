@@ -1,7 +1,9 @@
 rules_version = '2';
 // 人生百年時代 YouTube企画ボードの権限ルール
 // - メンバー（membersコレクションに登録されたメールアドレス）だけが読み書きできる
-// - 承認（planApproval / publishApproval）の変更と、企画の削除は管理者（role: admin）だけ
+// - 承認の「決定」（承認する／差し戻す）と、企画の削除は管理者（role: admin）だけ
+// - メンバーは承認の「依頼」（state を requested にすること）だけできる
+// - 承認の履歴（approvalHistory）の変更は管理者だけ
 // - メンバー名簿の変更は管理者だけ
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -11,6 +13,13 @@ service cloud.firestore {
     }
     function isMember() { return isSignedIn() && exists(/databases/$(database)/documents/members/$(request.auth.token.email)); }
     function isAdmin() { return isMember() && myMember().data.role == 'admin'; }
+    // 変更なし、または「依頼（requested）への移行」だけを許可する
+    function approvalOk(cur, nxt) {
+      return nxt == cur || (
+        nxt.state == 'requested'
+        && (cur.state == 'none' || cur.state == 'rejected' || cur.state == 'requested')
+      );
+    }
 
     match /members/{email} {
       allow read: if isSignedIn() && (request.auth.token.email == email || isAdmin());
@@ -22,8 +31,8 @@ service cloud.firestore {
       allow delete: if isAdmin();
       allow update: if isAdmin() || (
         isMember()
-        && request.resource.data.planApproval == resource.data.planApproval
-        && request.resource.data.publishApproval == resource.data.publishApproval
+        && approvalOk(resource.data.planApproval, request.resource.data.planApproval)
+        && approvalOk(resource.data.publishApproval, request.resource.data.publishApproval)
         && request.resource.data.approvalHistory == resource.data.approvalHistory
       );
     }

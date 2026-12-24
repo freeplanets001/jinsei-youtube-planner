@@ -15,6 +15,7 @@ var state = {
   role: null,             // "admin" | "member" | null
   ideas: [],
   view: "board",
+  quickFilter: "all",
   currentId: null,
   unsub: null
 };
@@ -208,6 +209,19 @@ function filtered(){
     if(fp && x.pillar!==fp) return false;
     if(fa && (x.assignee||"")!==fa) return false;
     if(fc && creatorLabel(x)!==fc) return false;
+    var qf = state.quickFilter;
+    if(qf==="approval"){
+      var pa2 = x.planApproval||{state:"none"}, pu2 = x.publishApproval||{state:"none"};
+      if(pa2.state!=="requested" && pu2.state!=="requested") return false;
+    } else if(qf==="due"){
+      if(x.status==="公開済み" || x.status==="見送り" || !x.due) return false;
+      var dd = Math.round((new Date(x.due+"T00:00:00") - new Date(new Date().setHours(0,0,0,0)))/86400000);
+      if(dd > 7) return false;
+    } else if(qf==="mine"){
+      if(!((x.createdBy && x.createdBy===meEmail()) || creatorLabel(x)===meName())) return false;
+    } else if(qf==="published"){
+      if(x.status!=="公開済み") return false;
+    }
     if(q){
       var hay = ((x.title||"")+" "+(x.summary||"")+" "+(x.audience||"")+" "+creatorLabel(x)+" "+(x.createdBy||"")).toLowerCase();
       if(hay.indexOf(q)<0) return false;
@@ -236,8 +250,11 @@ function dueBadge(x){
   if(days <= 3) return '<span class="tag soon">あと' + days + '日</span>';
   return "";
 }
+function prodReqTag(x){ return (x.productionRequest && x.productionRequest.at) ? '<span class="tag ok">制作依頼済み</span>' : ""; }
+function voteTag(x){ var n = x.votes? Object.keys(x.votes).length : 0; return n? '<span class="tag">推し '+n+"</span>" : ""; }
 function cardHtml(x){
   var meta = "<span>登録：" + esc(creatorLabel(x)) + "</span>";
+  if(x.comments && x.comments.length) meta += "<span>コメント " + x.comments.length + "</span>";
   if(x.assignee) meta += "<span>担当：" + esc(x.assignee) + "</span>";
   if(x.due) meta += "<span>期限：" + esc(x.due) + "</span>";
   if(x.ytViews!==null && x.ytViews!==undefined && x.ytViews!=="") meta += "<span>\u25B6 " + Number(x.ytViews).toLocaleString() + "回</span>";
@@ -245,11 +262,12 @@ function cardHtml(x){
     + '<p class="t">'+esc(x.title)+'</p>'
     + '<div class="tags"><span class="tag type">'+esc(x.type||"")+'</span>'
     + (x.pillar?'<span class="tag">'+esc(x.pillar)+'</span>':"")
-    + approvalTags(x) + dueBadge(x) + '</div>'
+    + approvalTags(x) + prodReqTag(x) + voteTag(x) + dueBadge(x) + '</div>'
     + (meta?'<div class="meta">'+meta+'</div>':"")
     + '</div>';
 }
 function render(){
+  Array.prototype.forEach.call(document.querySelectorAll("#quickFilters button"), function(b){ b.classList.toggle("on", b.getAttribute("data-qf")===state.quickFilter); });
   var items = filtered();
   // ボード
   var board = $("board"); board.innerHTML = "";
@@ -312,6 +330,24 @@ function render(){
   $("vList").classList.toggle("on", state.view==="list");
 }
 
+/* ---------- Muse連携：制作依頼文 ---------- */
+function buildBrief(x){
+  var lines = [];
+  lines.push("【YouTube企画 制作依頼】");
+  lines.push("タイトル案：" + (x.title||""));
+  lines.push("型：" + (x.type||"") + "／柱：" + (x.pillar||""));
+  if(x.audience) lines.push("対象：" + x.audience);
+  if(x.summary) lines.push("概要：" + x.summary);
+  if(x.assignee) lines.push("担当：" + x.assignee);
+  if(x.due) lines.push("期限：" + x.due);
+  if(x.seminarMemo) lines.push("セミナー連動メモ：" + x.seminarMemo);
+  if(x.links) lines.push("関連リンク：" + x.links);
+  lines.push("ボードの状態：" + (x.status||"候補"));
+  lines.push("");
+  lines.push("この企画で動画制作を進めてください。まず台本案を作り、確認に出してください。公開は最終確認のあとです。");
+  return lines.join("\n");
+}
+
 /* ---------- 詳細ドロワー ---------- */
 function fieldText(id,label,val,ph){ return '<div class="field"><label for="'+id+'">'+label+'</label><input id="'+id+'" value="'+esc(val||"")+'" placeholder="'+esc(ph||"")+'"></div>'; }
 function fieldArea(id,label,val,ph){ return '<div class="field"><label for="'+id+'">'+label+'</label><textarea id="'+id+'" placeholder="'+esc(ph||"")+'">'+esc(val||"")+'</textarea></div>'; }
@@ -341,6 +377,10 @@ function openDrawer(id){
   state.ideas.forEach(function(it){ if(it.id===id) x=it; });
   if(!x) return;
   state.currentId = id;
+  var votes = x.votes||{}; var voteCount = Object.keys(votes).length;
+  var myKey = meEmail()||"demo"; var iVoted = !!votes[myKey];
+  var comments = x.comments||[];
+  var commentsHtml = comments.length ? comments.map(function(c){ return "<div><strong>"+esc(c.name||c.by||"")+"</strong> <span style=\"color:#8a7a63\">"+esc((c.at||"").slice(0,10))+"</span><br>"+esc(c.text)+"</div>"; }).join('<hr style="border:none;border-top:1px dashed #e5d9c8;margin:6px 0">') : "まだコメントはありません";
   var b = $("drawerBody");
   b.innerHTML =
       fieldText("dTitle","タイトル案",x.title)
@@ -368,6 +408,18 @@ function openDrawer(id){
     + "</div>"
     + fieldArea("dViews","再生数のメモ（数字と確認した日）",x.viewsMemo,"例：公開1週間で 320回（2027-01-10確認）")
     + (x.ytViews!==null && x.ytViews!==undefined && x.ytViews!=="" ? '<div class="field"><label>再生数（YouTubeから自動取得）</label><div style="font-size:14px;padding:4px 0">\u25B6 ' + Number(x.ytViews).toLocaleString() + '回' + (x.ytSyncedAt ? ' <span style="color:#8a7a63;font-size:12px">（' + esc(x.ytSyncedAt.slice(0,10)) + '時点）</span>' : '') + '</div></div>' : "")
+    + (x.prevYtViews!==null && x.prevYtViews!==undefined && x.ytViews!=="" && x.ytViews!==null && x.ytViews!==undefined && Number(x.ytViews)>Number(x.prevYtViews) ? '<div class="history">再生数の伸び：前回の同期から +'+(Number(x.ytViews)-Number(x.prevYtViews)).toLocaleString()+'回</div>' : "")
+    + '<div class="approval-box"><h4>Muse連携（制作への橋渡し）</h4>'
+    + '<div class="row"><button class="btn small" id="briefBtn">制作依頼文を作る</button>'
+    + (x.productionRequest && x.productionRequest.at ? '<button class="btn small" id="reqBtn">依頼済みを取り消す</button>' : '<button class="btn small primary" id="reqBtn">制作を依頼する</button>')
+    + "</div>"
+    + (x.productionRequest && x.productionRequest.at ? '<div class="history">依頼済み：'+esc(x.productionRequest.name||x.productionRequest.by||"")+"／"+esc((x.productionRequest.at||"").slice(0,10))+"</div>" : "")
+    + '<div class="history">「制作依頼文を作る」で企画の要点をまとめた文面が出ます。そのままGitHubのIssueとして開くと、Museが拾って制作に回します。</div></div>'
+    + '<div class="approval-box"><h4>みんなの反応</h4><div class="row">'
+    + '<button class="btn small" id="voteBtn">'+(iVoted?"推しを取り消す":"この企画を推す")+(voteCount?"（推し "+voteCount+"）":"")+"</button></div>"
+    + '<div class="field" style="margin-top:10px"><label>コメント</label><div class="history">'+commentsHtml+"</div></div>"
+    + '<div class="field"><textarea id="dComment" placeholder="感想や補足を書く"></textarea></div>'
+    + '<div class="row"><button class="btn small" id="commentBtn">コメントを投稿</button></div></div>'
     + '<div class="history">登録：'+esc(creatorLabel(x))+(x.createdBy&&x.createdByName?"（"+esc(x.createdBy)+"）":"")+"／"+esc((x.createdAt||"").slice(0,10))+(updaterLabel(x)?"　最終更新："+esc(updaterLabel(x)):"")+"／"+esc((x.updatedAt||"").slice(0,16).replace("T"," "))+"</div>"
     + (x.historyLog ? '<div class="field"><label>変更の履歴</label><div class="history">'+esc(x.historyLog)+"</div></div>" : "");
   $("deleteBtn").classList.toggle("hidden", !(state.mode==="demo" || state.role==="admin"));
@@ -375,6 +427,37 @@ function openDrawer(id){
   $("drawer").classList.add("open");
   Array.prototype.forEach.call(b.querySelectorAll("[data-appr]"), function(btn){
     btn.addEventListener("click", function(){ handleApproval(btn.getAttribute("data-appr"), x); });
+  });
+  var briefBtn = $("briefBtn");
+  if(briefBtn) briefBtn.addEventListener("click", function(){
+    var brief = buildBrief(x);
+    uiModal({ title:"制作依頼文", bodyText:"この文面でGitHubのIssueを開くと、Museが拾って制作に回します。文面はそのままコピーもできます。", inputLabel:"依頼文", inputValue:brief, okText:"GitHubで依頼を開く",
+      onOk: function(v){
+        var url = "https://github.com/freeplanets001/jinsei-youtube-planner/issues/new?title=" + encodeURIComponent("【制作依頼】"+(x.title||"")) + "&body=" + encodeURIComponent(v||brief);
+        window.open(url, "_blank");
+      }});
+  });
+  var reqBtn = $("reqBtn");
+  if(reqBtn) reqBtn.addEventListener("click", function(){
+    if(x.productionRequest && x.productionRequest.at){
+      persistUpdate(x.id, { productionRequest:null, version:x.version||1 }).then(function(){ toast("依頼済みを取り消しました"); closeDrawer(); });
+    } else {
+      var hl2 = x.historyLog||""; var line2 = todayStr()+" 制作を依頼（"+meName()+"）"; hl2 = hl2? hl2+"\n"+line2 : line2;
+      persistUpdate(x.id, { productionRequest:{ by:meEmail(), name:meName(), at:nowIso() }, historyLog:hl2, version:x.version||1 }).then(function(){ toast("制作を依頼済みにしました"); closeDrawer(); });
+    }
+  });
+  var voteBtn = $("voteBtn");
+  if(voteBtn) voteBtn.addEventListener("click", function(){
+    var nv = Object.assign({}, x.votes||{});
+    if(nv[myKey]) delete nv[myKey]; else nv[myKey] = meName();
+    persistUpdate(x.id, { votes:nv, version:x.version||1 }).then(function(){ toast("反映しました"); closeDrawer(); });
+  });
+  var commentBtn = $("commentBtn");
+  if(commentBtn) commentBtn.addEventListener("click", function(){
+    var text = $("dComment").value.trim();
+    if(!text){ toast("コメントを書いてください"); return; }
+    var nc = (x.comments||[]).concat([{ by:meEmail(), name:meName(), at:nowIso(), text:text }]);
+    persistUpdate(x.id, { comments:nc, version:x.version||1 }).then(function(){ toast("コメントを投稿しました"); closeDrawer(); });
   });
 }
 function closeDrawer(){
@@ -413,14 +496,15 @@ function handleApproval(spec, x){
       onOk: function(reason){
         var fields2 = collectFields(x);
         fields2[key] = { state:"rejected", by:me, at:nowIso(), reason:(reason||"").trim() };
-        fields2.approvalHistory = ((x.approvalHistory||"") + (x.approvalHistory?"\n":"") + todayStr()+" "+label+"：差し戻し（"+me+"）"+(reason && reason.trim()? "／"+reason.trim() : ""));
+        if(state.mode==="demo" || state.role==="admin"){ fields2.approvalHistory = ((x.approvalHistory||"") + (x.approvalHistory?"\n":"") + todayStr()+" "+label+"：差し戻し（"+me+"）"+(reason && reason.trim()? "／"+reason.trim() : "")); }
         persistUpdate(x.id, fields2).then(function(){ toast(label+"を差し戻しました"); closeDrawer(); });
       }});
     return;
   }
   var fields = collectFields(x);
   fields[key] = cur;
-  fields.approvalHistory = ((x.approvalHistory||"") + (x.approvalHistory?"\n":"") + histLine);
+  // メンバーの更新では承認履歴フィールドを書き換えない（権限ルールで承認まわりは管理者のみ変更可のため）
+  if(state.mode==="demo" || state.role==="admin"){ fields.approvalHistory = ((x.approvalHistory||"") + (x.approvalHistory?"\n":"") + histLine); }
   // 承認したら状態も進める（企画承認→企画中、公開承認→公開済み）
   if(action==="approve" && kind==="plan" && fields.status==="候補") fields.status = "企画中";
   if(action==="approve" && kind==="publish") fields.status = "公開済み";
@@ -537,7 +621,9 @@ function syncYouTube(){
       var vid = extractVideoId(x.videoUrl);
       if(vid) linkedIds[vid] = true;
       if(vid && byId[vid] && String(x.ytViews===undefined?"":x.ytViews) !== String(byId[vid].views)){
-        jobs.push(persistUpdate(x.id, { ytViews: byId[vid].views, ytSyncedAt: nowIso() }));
+        var upd = { ytViews: byId[vid].views, ytSyncedAt: nowIso() };
+        if(x.ytViews!==undefined && x.ytViews!==null && x.ytViews!=="") upd.prevYtViews = x.ytViews;
+        jobs.push(persistUpdate(x.id, upd));
       }
     });
     ytUnlinked = Object.keys(byId).map(function(k){ return byId[k]; }).filter(function(v){ return !linkedIds[v.id]; });
@@ -578,6 +664,9 @@ function init(){
   ["q","fType","fPillar","fAssignee","fCreator"].forEach(function(id){ $(id).addEventListener("input", render); $(id).addEventListener("change", render); });
   $("vBoard").addEventListener("click", function(){ state.view="board"; render(); });
   $("vList").addEventListener("click", function(){ state.view="list"; render(); });
+  Array.prototype.forEach.call(document.querySelectorAll("#quickFilters button"), function(b){
+    b.addEventListener("click", function(){ state.quickFilter = b.getAttribute("data-qf"); render(); });
+  });
   $("exportBtn").addEventListener("click", exportCsv);
   $("ytSyncBtn").addEventListener("click", syncYouTube);
   $("loginBtn").addEventListener("click", signIn);
