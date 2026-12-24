@@ -1,5 +1,5 @@
 /* アプリの枠組みだけをキャッシュする軽いService Worker */
-var CACHE = "jyp-shell-v7";
+var CACHE = "jyp-shell-v8";
 var SHELL = ["./", "./index.html", "./app.js", "./firebase-config.js", "./icon.png", "./manifest.webmanifest"];
 self.addEventListener("install", function(e){
   e.waitUntil(caches.open(CACHE).then(function(c){ return c.addAll(SHELL); }).then(function(){ return self.skipWaiting(); }));

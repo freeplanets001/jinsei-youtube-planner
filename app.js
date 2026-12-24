@@ -26,6 +26,10 @@ function setSave(txt){ $("saveState").textContent = txt||""; }
 function todayStr(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function nowIso(){ return new Date().toISOString(); }
 function newId(){ return "idea-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,8); }
+function meEmail(){ return state.mode==="demo" ? "" : (state.user? state.user.email : ""); }
+function meName(){ return state.mode==="demo" ? "（デモ）" : (state.user? (state.user.name||state.user.email) : ""); }
+function creatorLabel(x){ return x.createdByName || x.createdBy || "不明"; }
+function updaterLabel(x){ return x.updatedByName || x.updatedBy || ""; }
 
 function approvalLabel(a){
   if(!a || !a.state || a.state==="none") return "未申請";
@@ -149,8 +153,19 @@ function persistCreate(idea){
   }
   state.ideas.unshift(idea); saveDemo(); render(); return Promise.resolve();
 }
+function newIdea(){
+  return { title:"", type:TYPES[0], pillar:PILLARS[3], audience:"", summary:"",
+    status:"候補", assignee:"", due:"", links:"", seminarMemo:"",
+    planApproval:{state:"none"}, publishApproval:{state:"none"}, approvalHistory:"",
+    historyLog: todayStr()+" 登録（"+meName()+"）",
+    videoUrl:"", publishedAt:"", viewsMemo:"",
+    createdBy: meEmail() || (state.mode==="demo" ? "（デモ）" : ""), createdByName: meName(),
+    createdAt:nowIso(), updatedAt:nowIso(), version:1 };
+}
+function persistAdd(idea){ return persistCreate(idea); }
 function persistUpdate(id, fields){
   fields.updatedAt = nowIso();
+  if(fields.updatedBy===undefined){ fields.updatedBy = meEmail(); fields.updatedByName = meName(); }
   if(state.mode==="live"){
     setSave("保存中…");
     var ref = db.collection("ideas").doc(id);
@@ -187,13 +202,14 @@ function persistDelete(id){
 /* ---------- 描画 ---------- */
 function filtered(){
   var q = $("q").value.trim().toLowerCase();
-  var ft = $("fType").value, fp = $("fPillar").value, fa = $("fAssignee").value;
+  var ft = $("fType").value, fp = $("fPillar").value, fa = $("fAssignee").value, fc = $("fCreator").value;
   return state.ideas.filter(function(x){
     if(ft && x.type!==ft) return false;
     if(fp && x.pillar!==fp) return false;
     if(fa && (x.assignee||"")!==fa) return false;
+    if(fc && creatorLabel(x)!==fc) return false;
     if(q){
-      var hay = ((x.title||"")+" "+(x.summary||"")+" "+(x.audience||"")).toLowerCase();
+      var hay = ((x.title||"")+" "+(x.summary||"")+" "+(x.audience||"")+" "+creatorLabel(x)+" "+(x.createdBy||"")).toLowerCase();
       if(hay.indexOf(q)<0) return false;
     }
     return true;
@@ -221,7 +237,7 @@ function dueBadge(x){
   return "";
 }
 function cardHtml(x){
-  var meta = "";
+  var meta = "<span>登録：" + esc(creatorLabel(x)) + "</span>";
   if(x.assignee) meta += "<span>担当：" + esc(x.assignee) + "</span>";
   if(x.due) meta += "<span>期限：" + esc(x.due) + "</span>";
   if(x.ytViews!==null && x.ytViews!==undefined && x.ytViews!=="") meta += "<span>\u25B6 " + Number(x.ytViews).toLocaleString() + "回</span>";
@@ -248,7 +264,7 @@ function render(){
   var tb = $("listBody"); tb.innerHTML = "";
   items.forEach(function(x){
     var tr = document.createElement("tr"); tr.setAttribute("data-id", x.id);
-    tr.innerHTML = "<td><strong>"+esc(x.title)+"</strong></td><td>"+esc(x.type||"")+"</td><td>"+esc(x.pillar||"")+"</td><td>"+esc(x.status||"候補")+"</td><td>"+esc(x.assignee||"")+"</td><td>"+esc(x.due||"")+"</td><td>"+esc(approvalLabel(x.planApproval))+"／"+esc(approvalLabel(x.publishApproval))+"</td>";
+    tr.innerHTML = "<td><strong>"+esc(x.title)+"</strong></td><td>"+esc(x.type||"")+"</td><td>"+esc(x.pillar||"")+"</td><td>"+esc(x.status||"候補")+"</td><td>"+esc(x.assignee||"")+"</td><td>"+esc(creatorLabel(x))+"</td><td>"+esc(x.due||"")+"</td><td>"+esc(approvalLabel(x.planApproval))+"／"+esc(approvalLabel(x.publishApproval))+"</td>";
     tb.appendChild(tr);
   });
   // 担当フィルター再構築
@@ -256,6 +272,11 @@ function render(){
   var names = {};
   state.ideas.forEach(function(x){ if(x.assignee) names[x.assignee]=1; });
   fa.innerHTML = '<option value="">担当：すべて</option>' + Object.keys(names).sort().map(function(n){ return '<option'+(n===cur?" selected":"")+'>'+esc(n)+"</option>"; }).join("");
+  // 登録者フィルター再構築
+  var fcr = $("fCreator"); var curC = fcr.value;
+  var creators = {};
+  state.ideas.forEach(function(x){ creators[creatorLabel(x)]=1; });
+  fcr.innerHTML = '<option value="">登録者：すべて</option>' + Object.keys(creators).sort().map(function(n){ return '<option'+(n===curC?" selected":"")+'>'+esc(n)+"</option>"; }).join("");
   // クリック
   Array.prototype.forEach.call(document.querySelectorAll("[data-id]"), function(el){
     el.addEventListener("click", function(){ openDrawer(el.getAttribute("data-id")); });
@@ -347,7 +368,8 @@ function openDrawer(id){
     + "</div>"
     + fieldArea("dViews","再生数のメモ（数字と確認した日）",x.viewsMemo,"例：公開1週間で 320回（2027-01-10確認）")
     + (x.ytViews!==null && x.ytViews!==undefined && x.ytViews!=="" ? '<div class="field"><label>再生数（YouTubeから自動取得）</label><div style="font-size:14px;padding:4px 0">\u25B6 ' + Number(x.ytViews).toLocaleString() + '回' + (x.ytSyncedAt ? ' <span style="color:#8a7a63;font-size:12px">（' + esc(x.ytSyncedAt.slice(0,10)) + '時点）</span>' : '') + '</div></div>' : "")
-    + '<div class="history">作成：'+esc(x.createdBy||"")+"／"+esc((x.createdAt||"").slice(0,10))+"　更新："+esc((x.updatedAt||"").slice(0,16).replace("T"," "))+"</div>";
+    + '<div class="history">登録：'+esc(creatorLabel(x))+(x.createdBy&&x.createdByName?"（"+esc(x.createdBy)+"）":"")+"／"+esc((x.createdAt||"").slice(0,10))+(updaterLabel(x)?"　最終更新："+esc(updaterLabel(x)):"")+"／"+esc((x.updatedAt||"").slice(0,16).replace("T"," "))+"</div>"
+    + (x.historyLog ? '<div class="field"><label>変更の履歴</label><div class="history">'+esc(x.historyLog)+"</div></div>" : "");
   $("deleteBtn").classList.toggle("hidden", !(state.mode==="demo" || state.role==="admin"));
   $("overlay").classList.add("open");
   $("drawer").classList.add("open");
@@ -530,12 +552,12 @@ function syncYouTube(){
 
 /* ---------- CSV ---------- */
 function exportCsv(){
-  var head = ["タイトル","型","柱","対象","概要","状態","担当","期限","企画承認","公開承認","動画URL","公開日","再生数メモ","作成者","作成日"];
+  var head = ["タイトル","型","柱","対象","概要","状態","担当","期限","企画承認","公開承認","動画URL","公開日","再生数メモ","登録者","登録日","最終更新者","最終更新日時"];
   function cell(v){ return '"'+String(v==null?"":v).replace(/"/g,'""')+'"'; }
   var lines = [head.map(cell).join(",")];
   state.ideas.forEach(function(x){
     lines.push([x.title,x.type,x.pillar,x.audience,x.summary,x.status,x.assignee,x.due,
-      approvalLabel(x.planApproval),approvalLabel(x.publishApproval),x.videoUrl,x.publishedAt,x.viewsMemo,x.createdBy,(x.createdAt||"").slice(0,10)].map(cell).join(","));
+      approvalLabel(x.planApproval),approvalLabel(x.publishApproval),x.videoUrl,x.publishedAt,x.viewsMemo,creatorLabel(x),(x.createdAt||"").slice(0,10),updaterLabel(x),(x.updatedAt||"").slice(0,16).replace("T"," ")].map(cell).join(","));
   });
   var blob = new Blob(["\ufeff"+lines.join("\r\n")], {type:"text/csv"});
   var a = document.createElement("a");
@@ -553,7 +575,7 @@ function init(){
   $("fPillar").innerHTML = '<option value="">柱：すべて</option>' + PILLARS.map(function(t){ return "<option>"+esc(t)+"</option>"; }).join("");
   $("qaType").innerHTML = TYPES.map(function(t){ return "<option>"+esc(t)+"</option>"; }).join("");
 
-  ["q","fType","fPillar","fAssignee"].forEach(function(id){ $(id).addEventListener("input", render); $(id).addEventListener("change", render); });
+  ["q","fType","fPillar","fAssignee","fCreator"].forEach(function(id){ $(id).addEventListener("input", render); $(id).addEventListener("change", render); });
   $("vBoard").addEventListener("click", function(){ state.view="board"; render(); });
   $("vList").addEventListener("click", function(){ state.view="list"; render(); });
   $("exportBtn").addEventListener("click", exportCsv);
@@ -569,8 +591,10 @@ function init(){
     var idea = { title:title, type:$("qaType").value, pillar:"その他", audience:"", summary:$("qaMemo").value.trim(),
       status:"候補", assignee:"", due:"", links:"", seminarMemo:"",
       planApproval:{state:"none"}, publishApproval:{state:"none"}, approvalHistory:"",
+      historyLog: todayStr()+" 登録（"+meName()+"）",
       videoUrl:"", publishedAt:"", viewsMemo:"",
       createdBy: state.mode==="demo" ? "（デモ）" : (state.user? state.user.email : ""),
+      createdByName: meName(),
       createdAt:nowIso(), updatedAt:nowIso(), version:1 };
     persistCreate(idea).then(function(){ $("quickModal").classList.remove("open"); toast("ネタを追加しました"); });
   });
@@ -582,6 +606,10 @@ function init(){
     if(!x) return;
     var fields = collectFields(x);
     if(!fields.title){ toast("タイトル案を入れてください"); return; }
+    var logs = [];
+    if(fields.status !== (x.status||"候補")) logs.push(todayStr()+" 状態："+(x.status||"候補")+"→"+fields.status+"（"+meName()+"）");
+    if(fields.assignee !== (x.assignee||"")) logs.push(todayStr()+" 担当："+(x.assignee||"未設定")+"→"+(fields.assignee||"未設定")+"（"+meName()+"）");
+    if(logs.length){ var hl = x.historyLog||""; logs.forEach(function(l){ hl = hl? hl+"\n"+l : l; }); fields.historyLog = hl; }
     persistUpdate(x.id, fields).then(function(){ toast("保存しました"); closeDrawer(); });
   });
   $("deleteBtn").addEventListener("click", function(){
