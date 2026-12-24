@@ -415,7 +415,7 @@ function parseDuration(iso){
   return (parseInt(m[1]||"0",10)*3600) + (parseInt(m[2]||"0",10)*60) + parseInt(m[3]||"0",10);
 }
 function ytFetch(path){
-  return fetch("https://www.googleapis.com/youtube/v3/" + path + (path.indexOf("?")>=0?"&":"?") + "key=" + YT_API_KEY)
+  return fetch("https://www.googleapis.com/youtube/v3/" + path + (path.indexOf("?")>=0?"&":"?") + "key=" + YT_API_KEY, { referrerPolicy: "origin" })
     .then(function(r){ if(!r.ok) throw new Error("YouTube API error " + r.status); return r.json(); });
 }
 var ytUnlinked = [];
