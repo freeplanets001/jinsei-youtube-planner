@@ -349,10 +349,14 @@ function handleApproval(spec, x){
     cur = { state:"approved", by:me, at:nowIso() };
     histLine = todayStr()+" "+label+"：承認（"+me+"）";
   } else if(action==="reject"){
-    var reason = window.prompt("差し戻しの理由を入力してください（任意）","");
-    if(reason===null) return;
-    cur = { state:"rejected", by:me, at:nowIso(), reason:reason||"" };
-    histLine = todayStr()+" "+label+"：差し戻し（"+me+"）"+(reason? "／"+reason : "");
+    uiModal({ title: label+"を差し戻す", inputLabel:"差し戻しの理由（任意）", okText:"差し戻す", danger:true,
+      onOk: function(reason){
+        var fields2 = collectFields(x);
+        fields2[key] = { state:"rejected", by:me, at:nowIso(), reason:(reason||"").trim() };
+        fields2.approvalHistory = ((x.approvalHistory||"") + (x.approvalHistory?"\n":"") + todayStr()+" "+label+"：差し戻し（"+me+"）"+(reason && reason.trim()? "／"+reason.trim() : ""));
+        persistUpdate(x.id, fields2).then(function(){ toast(label+"を差し戻しました"); closeDrawer(); });
+      }});
+    return;
   }
   var fields = collectFields(x);
   fields[key] = cur;
@@ -361,6 +365,39 @@ function handleApproval(spec, x){
   if(action==="approve" && kind==="plan" && fields.status==="候補") fields.status = "企画中";
   if(action==="approve" && kind==="publish") fields.status = "公開済み";
   persistUpdate(x.id, fields).then(function(){ toast(label+"を更新しました"); closeDrawer(); });
+}
+
+
+/* ---------- 汎用モーダル（ブラウザ標準ダイアログの置き換え） ---------- */
+function uiModal(opts){
+  // opts: {title, bodyText, inputLabel, inputValue, okText, danger, onOk(value)}
+  var old = document.getElementById("uiModal");
+  if(old) old.remove();
+  var wrap = document.createElement("div");
+  wrap.id = "uiModal";
+  wrap.style.cssText = "position:fixed;inset:0;z-index:80;background:rgba(28,17,10,.5);display:flex;align-items:center;justify-content:center;padding:16px";
+  var inputHtml = "";
+  if(opts.inputLabel){
+    inputHtml = '<div class="field" style="margin-top:10px"><label>'+esc(opts.inputLabel)+'</label><textarea id="uiModalInput" style="min-height:56px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px">'+esc(opts.inputValue||"")+"</textarea></div>";
+  }
+  wrap.innerHTML = '<div style="background:var(--surface);border-radius:16px;max-width:420px;width:100%;padding:18px">'
+    + '<h3 style="margin:0 0 8px;font-size:16px">'+esc(opts.title)+"</h3>"
+    + (opts.bodyText ? '<p style="margin:0;font-size:14px;color:var(--muted)">'+esc(opts.bodyText)+"</p>" : "")
+    + inputHtml
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">'
+    + '<button class="btn" id="uiModalCancel">やめる</button>'
+    + '<button class="btn '+(opts.danger?"danger":"primary")+'" id="uiModalOk">'+esc(opts.okText||"OK")+"</button>"
+    + "</div></div>";
+  document.body.appendChild(wrap);
+  function close(){ wrap.remove(); }
+  wrap.querySelector("#uiModalCancel").addEventListener("click", close);
+  wrap.addEventListener("click", function(e){ if(e.target===wrap) close(); });
+  wrap.querySelector("#uiModalOk").addEventListener("click", function(){
+    var v = opts.inputLabel ? wrap.querySelector("#uiModalInput").value : null;
+    close(); opts.onOk(v);
+  });
+  var inp = wrap.querySelector("#uiModalInput");
+  if(inp) inp.focus();
 }
 
 /* ---------- CSV ---------- */
@@ -420,8 +457,9 @@ function init(){
   });
   $("deleteBtn").addEventListener("click", function(){
     if(!state.currentId) return;
-    if(!window.confirm("この企画を削除します。よろしいですか？")) return;
-    persistDelete(state.currentId).then(function(){ toast("削除しました"); closeDrawer(); });
+    var delId = state.currentId;
+    uiModal({ title:"この企画を削除します", bodyText:"削除すると元に戻せません。", okText:"削除する", danger:true,
+      onOk: function(){ persistDelete(delId).then(function(){ toast("削除しました"); closeDrawer(); }); } });
   });
 
   if(initFirebase()){
