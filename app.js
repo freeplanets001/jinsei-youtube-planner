@@ -455,7 +455,8 @@ function syncYouTube(){
     var items = d.items || [];
     if(!items.length) throw new Error("チャンネルが見つかりません");
     var uploads = items[0].contentDetails.relatedPlaylists.uploads;
-    return ytFetch("playlistItems?part=contentDetails&maxResults=50&playlistId=" + uploads);
+    return ytFetch("playlistItems?part=contentDetails&maxResults=50&playlistId=" + uploads)
+      .catch(function(e){ if(String(e.message).indexOf("404")>=0) return { items: [] }; throw e; });
   }).then(function(d){
     var ids = (d.items || []).map(function(it){ return it.contentDetails.videoId; });
     if(!ids.length){ toast("チャンネルに動画がまだありません"); ytUnlinked = []; renderYtPanel(); return null; }
