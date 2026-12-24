@@ -11,4 +11,4 @@ window.FIREBASE_CONFIG = {
 
 // YouTube連携（読み取り専用。APIキーはこのサイトからのみ使えるよう参照元制限つき）
 const YT_API_KEY = "AIzaSyBtW8CqjeIzFqUsB88pOG4GJyH06rEnS4I";
-const YT_CHANNEL_ID = "UC2j_WysJEfJQiPnByL3o5_Q";
+const YT_CHANNEL_ID = "UCMD_dKjm_2Lbdve2iyA1nTg";
